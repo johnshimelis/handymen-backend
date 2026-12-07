@@ -2,6 +2,7 @@ import Rating from '../models/Rating.js';
 import Job from '../models/Job.js';
 import Notification from '../models/Notification.js';
 import Handyman from '../models/Handyman.js';
+import { isValidObjectId, serverError } from '../utils/http.js';
 
 /**
  * Create rating for completed job
@@ -11,12 +12,20 @@ export const createRating = async (req, res) => {
     const { jobId } = req.params;
     const { rating, comment } = req.body;
 
-    // Validate rating
-    if (!rating || rating < 1 || rating > 5) {
+    if (!isValidObjectId(jobId)) {
+      return res.status(404).json({ success: false, message: 'Job not found' });
+    }
+
+    // Validate rating: whole stars only
+    const stars = Number(rating);
+    if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
       return res.status(400).json({
         success: false,
-        message: 'Rating must be between 1 and 5',
+        message: 'Rating must be a whole number between 1 and 5',
       });
+    }
+    if (comment !== undefined && comment !== null && (typeof comment !== 'string' || comment.length > 500)) {
+      return res.status(400).json({ success: false, message: 'Comment must be 500 characters or fewer' });
     }
 
     // Find job
@@ -59,7 +68,7 @@ export const createRating = async (req, res) => {
       jobId: job._id,
       customerId: job.customerId,
       handymanId: job.handymanId,
-      rating: parseInt(rating),
+      rating: stars,
       comment: comment ? comment.trim() : '',
     });
 
@@ -91,12 +100,10 @@ export const createRating = async (req, res) => {
       rating: newRating,
     });
   } catch (error) {
-    console.error('Create Rating Error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Failed to create rating',
-      error: error.message,
-    });
+    if (error.code === 11000) {
+      return res.status(400).json({ success: false, message: 'Job already rated' });
+    }
+    return serverError(res, error, 'Failed to create rating', 'createRating');
   }
 };
 
@@ -106,9 +113,12 @@ export const createRating = async (req, res) => {
 export const getHandymanRatings = async (req, res) => {
   try {
     const { handymanId } = req.params;
+    if (!isValidObjectId(handymanId)) {
+      return res.status(404).json({ success: false, message: 'Handyman not found' });
+    }
 
     const ratings = await Rating.find({ handymanId })
-      .populate('customerId', 'fullName profilePhoto')
+      .populate('customerId', 'fullName')
       .populate('jobId', 'category description')
       .sort({ createdAt: -1 })
       .limit(50);
@@ -123,7 +133,6 @@ export const getHandymanRatings = async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Failed to get ratings',
-      error: error.message,
     });
   }
 };

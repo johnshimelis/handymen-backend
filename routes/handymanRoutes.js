@@ -5,6 +5,7 @@ import {
   updateHandymanProfile,
   searchHandymen,
   getHandymanById,
+  submitForVerification,
 } from '../controllers/handymanController.js';
 import { getServiceCategories, getSkillOptions } from '../controllers/serviceController.js';
 import { authenticate, authorize } from '../middleware/auth.js';
@@ -21,6 +22,7 @@ router.get('/:id', getHandymanById);
 router.post('/register', authenticate, registerHandyman);
 router.get('/profile/me', authenticate, authorize('handyman'), getHandymanProfile);
 router.put('/profile/me', authenticate, authorize('handyman'), updateHandymanProfile);
+router.post('/profile/me/submit-verification', authenticate, authorize('handyman'), submitForVerification);
 
 export default router;
 

@@ -53,6 +53,16 @@ const paymentSchema = new mongoose.Schema(
     paidAt: {
       type: Date,
     },
+    currency: {
+      type: String,
+      default: 'ETB',
+    },
+    // How this record came to exist. Internal records are NOT proof of a money transfer.
+    source: {
+      type: String,
+      enum: ['job_completion', 'manual', 'gateway'],
+      default: 'job_completion',
+    },
   },
   {
     timestamps: true,
@@ -60,6 +70,10 @@ const paymentSchema = new mongoose.Schema(
 );
 
 // Indexes
+// NOTE: jobId is intended to be unique (one payment record per job). The
+// application enforces this with an idempotent upsert. A unique index is added
+// by scripts/migrations/001-dedupe-payments.js after checking existing data,
+// because building it on a collection that already contains duplicates fails.
 paymentSchema.index({ jobId: 1 });
 paymentSchema.index({ customerId: 1 });
 paymentSchema.index({ handymanId: 1 });

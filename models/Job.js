@@ -1,4 +1,6 @@
+import crypto from 'crypto';
 import mongoose from 'mongoose';
+import { JOB_STATUSES } from '../services/jobStateMachine.js';
 
 /**
  * Job Schema
@@ -48,9 +50,21 @@ const jobSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['requested', 'accepted', 'on_the_way', 'in_progress', 'completed', 'cancelled'],
+      enum: JOB_STATUSES,
       default: 'requested',
     },
+    // Timestamped record of every status change (see services/jobStateMachine.js).
+    statusHistory: [
+      {
+        _id: false,
+        from: String,
+        to: String,
+        at: Date,
+        by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        actor: { type: String, enum: ['customer', 'provider', 'admin', 'system'] },
+        note: String,
+      },
+    ],
     price: {
       type: Number,
       required: [true, 'Price is required'],
@@ -78,6 +92,22 @@ const jobSchema = new mongoose.Schema(
     cancelledBy: {
       type: String,
       enum: ['customer', 'handyman', 'admin'],
+    },
+    rejectedAt: {
+      type: Date,
+    },
+    rejectionReason: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+    },
+    // Customer inspection after the provider marks the job completed.
+    customerConfirmedAt: {
+      type: Date,
+    },
+    customerIssueReport: {
+      reportedAt: Date,
+      description: { type: String, trim: true, maxlength: 2000 },
     },
     rating: {
       type: mongoose.Schema.Types.ObjectId,
@@ -120,7 +150,7 @@ jobSchema.index({ 'location.coordinates': '2dsphere' });
 jobSchema.pre('save', async function (next) {
   if (!this.jobId) {
     const timestamp = Date.now().toString(36);
-    const random = Math.random().toString(36).substring(2, 8);
+    const random = crypto.randomBytes(4).toString('hex').slice(0, 6);
     this.jobId = `JOB-${timestamp}-${random}`.toUpperCase();
   }
   next();

@@ -1,27 +1,26 @@
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
+import { hasPermission } from '../config/permissions.js';
 
 /**
  * Authentication Middleware
- * Verifies JWT token and attaches user to request
+ * Verifies the Bearer JWT and attaches the (active, unblocked) user to req.user.
  */
 export const authenticate = async (req, res, next) => {
   try {
-    // Get token from header
-    const token = req.headers.authorization?.split(' ')[1];
+    const header = req.headers.authorization || '';
+    const [scheme, token] = header.split(' ');
 
-    if (!token) {
+    if (scheme !== 'Bearer' || !token) {
       return res.status(401).json({
         success: false,
         message: 'Authentication required. Please login.',
       });
     }
 
-    // Verify token
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
 
-    // Get user from database
-    const user = await User.findById(decoded.userId).select('-otp');
+    const user = await User.findById(decoded.userId).select('-otp -pendingRegistration');
 
     if (!user) {
       return res.status(401).json({
@@ -44,51 +43,49 @@ export const authenticate = async (req, res, next) => {
       });
     }
 
-    // Attach user to request
     req.user = user;
     next();
   } catch (error) {
     if (error.name === 'JsonWebTokenError') {
-      return res.status(401).json({
-        success: false,
-        message: 'Invalid token. Please login again.',
-      });
+      return res.status(401).json({ success: false, message: 'Invalid token. Please login again.' });
     }
     if (error.name === 'TokenExpiredError') {
-      return res.status(401).json({
-        success: false,
-        message: 'Token expired. Please login again.',
-      });
+      return res.status(401).json({ success: false, message: 'Token expired. Please login again.' });
     }
-    res.status(500).json({
-      success: false,
-      message: 'Authentication error',
-      error: error.message,
-    });
+    console.error('Authentication error:', error);
+    res.status(500).json({ success: false, message: 'Authentication error' });
   }
 };
 
 /**
  * Role-based Authorization Middleware
- * Checks if user has required role
+ * Checks if user has one of the required base roles (customer | handyman | admin).
  */
 export const authorize = (...roles) => {
   return (req, res, next) => {
     if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: 'Authentication required',
-      });
+      return res.status(401).json({ success: false, message: 'Authentication required' });
     }
 
     if (!roles.includes(req.user.role)) {
-      return res.status(403).json({
-        success: false,
-        message: 'Access denied. Insufficient permissions.',
-      });
+      return res.status(403).json({ success: false, message: 'Access denied. Insufficient permissions.' });
     }
 
     next();
   };
 };
 
+/**
+ * Fine-grained admin permission check. Must run after authenticate + authorize('admin').
+ * Enforced server-side for every admin endpoint; hiding UI is never the control.
+ */
+export const requirePermission = (permission) => (req, res, next) => {
+  if (!hasPermission(req.user, permission)) {
+    return res.status(403).json({
+      success: false,
+      message: 'Your admin role does not allow this action.',
+      requiredPermission: permission,
+    });
+  }
+  next();
+};

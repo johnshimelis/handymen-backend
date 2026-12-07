@@ -1,98 +1,26 @@
-// Load environment variables FIRST, before any other imports
-import dotenv from 'dotenv';
-dotenv.config();
+// Load environment variables FIRST, before any other imports read process.env
+import 'dotenv/config';
 
-import express from 'express';
-import cors from 'cors';
 import connectDB from './config/database.js';
-import passport from './config/passport.js';
+import { getConfig, validateConfig } from './config/env.js';
+import { createApp } from './app.js';
 
-// Import routes
-import authRoutes from './routes/authRoutes.js';
-import handymanRoutes from './routes/handymanRoutes.js';
-import jobRoutes from './routes/jobRoutes.js';
-import ratingRoutes from './routes/ratingRoutes.js';
-import adminRoutes from './routes/adminRoutes.js';
-import messageRoutes from './routes/messageRoutes.js';
-import notificationRoutes from './routes/notificationRoutes.js';
+const config = getConfig();
+const problems = validateConfig(config);
+if (problems.length > 0) {
+  console.error('❌ Invalid configuration:\n - ' + problems.join('\n - '));
+  process.exit(1);
+}
 
-// Initialize Express app
-const app = express();
+await connectDB();
 
-// Connect to database
-connectDB();
-
-// Middleware
-const allowedOrigins = [
-  process.env.FRONTEND_URL,
-  "http://localhost:8080",
-  "http://localhost:5173",
-  "https://agelgay.com",
-  "https://www.agelgay.com",
-].filter(Boolean);
-
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      // Allow requests with no origin (like mobile apps or curl requests)
-      if (!origin) return callback(null, true);
-      if (allowedOrigins.indexOf(origin) !== -1 || origin.includes("localhost")) {
-        callback(null, true);
-      } else {
-        console.log("Blocked by CORS:", origin);
-        callback(new Error("Not allowed by CORS"));
-      }
-    },
-    credentials: true,
-  })
-);
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ extended: true, limit: '50mb' }));
-
-// Initialize Passport
-app.use(passport.initialize());
-
-// Health check route
-app.get('/api/health', (req, res) => {
-  res.status(200).json({
-    success: true,
-    message: 'EthioHandy API is running',
-    timestamp: new Date().toISOString(),
-  });
+const app = createApp();
+app.listen(config.port, () => {
+  console.log(`🚀 Agelgay API listening on port ${config.port} (${config.nodeEnv})`);
+  if (config.otp.echoInResponse) {
+    console.warn('⚠️  OTP codes are echoed in API responses (NODE_ENV=development). Never use this for a real launch.');
+  }
+  if (config.sms.provider === 'none') {
+    console.warn('⚠️  No SMS provider configured: phone OTP login will return 503 until SMS_PROVIDER is set.');
+  }
 });
-
-// API Routes
-app.use('/api/auth', authRoutes);
-app.use('/api/handymen', handymanRoutes);
-app.use('/api/jobs', jobRoutes);
-app.use('/api/ratings', ratingRoutes);
-app.use('/api/admin', adminRoutes);
-app.use('/api/messages', messageRoutes);
-app.use('/api/notifications', notificationRoutes);
-
-// 404 handler
-app.use('*', (req, res) => {
-  res.status(404).json({
-    success: false,
-    message: 'Route not found',
-  });
-});
-
-// Error handling middleware
-app.use((err, req, res, next) => {
-  console.error('Error:', err);
-  res.status(err.status || 500).json({
-    success: false,
-    message: err.message || 'Internal server error',
-    ...(process.env.NODE_ENV === 'development' && { stack: err.stack }),
-  });
-});
-
-// Start server
-const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
-  console.log(`🚀 Server running on port ${PORT}`);
-  console.log(`📱 Environment: ${process.env.NODE_ENV || 'development'}`);
-  console.log(`🔗 API URL: http://localhost:${PORT}/api`);
-});
-

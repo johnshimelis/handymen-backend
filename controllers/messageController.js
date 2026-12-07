@@ -1,109 +1,119 @@
 import Message from '../models/Message.js';
 import Notification from '../models/Notification.js';
 import Job from '../models/Job.js';
-import User from '../models/User.js';
+import Handyman from '../models/Handyman.js';
+import { isValidObjectId } from '../utils/http.js';
+
+const MAX_MESSAGE_LENGTH = 4000;
 
 /**
- * Send a message
+ * Resolve the job's two participants and check the caller is one of them.
+ * Returns { job, customerUserId, providerUserId, otherUserId } or null.
+ */
+const loadConversation = async (jobId, userId) => {
+    if (!isValidObjectId(String(jobId))) return null;
+    const job = await Job.findById(jobId);
+    if (!job) return null;
+    const handyman = await Handyman.findById(job.handymanId).select('userId');
+    const customerUserId = String(job.customerId);
+    const providerUserId = handyman ? String(handyman.userId) : null;
+    const me = String(userId);
+    if (me !== customerUserId && me !== providerUserId) return null;
+    const otherUserId = me === customerUserId ? providerUserId : customerUserId;
+    return { job, customerUserId, providerUserId, otherUserId };
+};
+
+/**
+ * Send a message on a job conversation.
+ * Only the job's customer and provider may send; the recipient is always the
+ * other participant (a client-supplied recipientId is ignored unless it matches).
  */
 export const sendMessage = async (req, res) => {
     try {
-        const { jobId, recipientId, text } = req.body;
+        const { jobId, recipientId } = req.body;
+        const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
         const senderId = req.user._id;
 
-        if (!jobId || !recipientId || !text) {
-            return res.status(400).json({
-                success: false,
-                message: 'Job ID, recipient ID, and text are required',
-            });
+        if (!jobId || !text) {
+            return res.status(400).json({ success: false, message: 'Job ID and text are required' });
+        }
+        if (text.length > MAX_MESSAGE_LENGTH) {
+            return res.status(400).json({ success: false, message: `Messages are limited to ${MAX_MESSAGE_LENGTH} characters` });
         }
 
-        const message = new Message({
-            jobId,
+        const convo = await loadConversation(jobId, senderId);
+        if (!convo || !convo.otherUserId) {
+            return res.status(403).json({ success: false, message: 'You are not a participant in this conversation' });
+        }
+        if (recipientId && String(recipientId) !== convo.otherUserId) {
+            return res.status(403).json({ success: false, message: 'Recipient is not a participant in this conversation' });
+        }
+
+        const { job } = convo;
+        const message = await Message.create({
+            jobId: job._id,
             sender: senderId,
-            recipient: recipientId,
+            recipient: convo.otherUserId,
             text,
         });
 
-        await message.save();
+        // Touch the job so both sides see the conversation at the top of their lists.
+        await Job.updateOne(
+            { _id: job._id },
+            { $set: { lastMessageText: text.slice(0, 200), lastMessageAt: message.createdAt || new Date() } }
+        );
 
-        // Touch the job with the latest message so both sides can see the chat at the top of the list
-        // (chat list is currently job-based).
-        await Job.findByIdAndUpdate(jobId, {
-            $set: {
-                lastMessageText: text,
-                lastMessageAt: message.createdAt || new Date(),
+        const senderName = req.user.fullName || req.user.email || 'A user';
+        await Notification.create({
+            recipient: convo.otherUserId,
+            type: 'message',
+            title: 'New Message 💬',
+            message: `${senderName} messaged you about ${job.category}: "${text.length > 30 ? text.substring(0, 30) + '...' : text}"`,
+            data: {
+                jobId: job._id,
+                messageId: message._id,
+                senderId,
+                senderName,
+                senderAvatar: req.user.profilePhoto && req.user.profilePhoto.startsWith('https://') ? req.user.profilePhoto : undefined,
+                jobCategory: job.description || job.category,
             },
         });
 
-        // Create notification for the recipient ONLY if it's not the sender themselves
-        if (String(recipientId) !== String(senderId)) {
-            const sender = await User.findById(senderId);
-            const job = await Job.findById(jobId);
-
-            // Determine the name to show in notification
-            const senderName = sender.fullName || sender.email || "A user";
-            const jobCategory = job ? job.category : "a job";
-
-            const notification = new Notification({
-                recipient: recipientId,
-                type: 'message',
-                title: 'New Message 💬',
-                message: `${senderName} messaged you about ${jobCategory}: "${text.length > 30 ? text.substring(0, 30) + '...' : text}"`,
-                data: {
-                    jobId,
-                    messageId: message._id,
-                    senderId,
-                    senderName,
-                    senderAvatar: sender.profilePhoto,
-                    jobCategory: job.description || job.category
-                },
-            });
-            await notification.save();
-        }
-
-        res.status(201).json({
-            success: true,
-            message,
-        });
+        res.status(201).json({ success: true, message });
     } catch (error) {
         console.error('Send Message Error:', error);
-        res.status(500).json({
-            success: false,
-            message: 'Failed to send message',
-        });
+        res.status(500).json({ success: false, message: 'Failed to send message' });
     }
 };
 
 /**
- * Get messages for a job
+ * Get messages for a job. Only the job's customer and provider may read them.
  */
 export const getMessagesByJob = async (req, res) => {
     try {
         const { jobId } = req.params;
         const userId = req.user._id;
 
-        const messages = await Message.find({ jobId })
+        const convo = await loadConversation(jobId, userId);
+        if (!convo) {
+            return res.status(403).json({ success: false, message: 'You are not a participant in this conversation' });
+        }
+
+        const messages = await Message.find({ jobId: convo.job._id })
             .sort({ createdAt: 1 })
+            .limit(1000)
             .populate('sender', 'fullName profilePhoto')
             .populate('recipient', 'fullName profilePhoto');
 
-        // Mark messages as read if recipient is current user
         await Message.updateMany(
-            { jobId, recipient: userId, status: { $ne: 'read' } },
+            { jobId: convo.job._id, recipient: userId, status: { $ne: 'read' } },
             { $set: { status: 'read', readAt: new Date() } }
         );
 
-        res.status(200).json({
-            success: true,
-            messages,
-        });
+        res.status(200).json({ success: true, messages });
     } catch (error) {
         console.error('Get Messages Error:', error);
-        res.status(500).json({
-            success: false,
-            message: 'Failed to get messages',
-        });
+        res.status(500).json({ success: false, message: 'Failed to get messages' });
     }
 };
 

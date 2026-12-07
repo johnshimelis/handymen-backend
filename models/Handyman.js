@@ -131,9 +131,26 @@ const handymanSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    // Kept for backward compatibility; always equals (verificationStatus === 'APPROVED').
     isVerified: {
       type: Boolean,
       default: false,
+    },
+    // Provider verification workflow (see services/providerVerification.js).
+    // Missing on documents created before this field existed; read through
+    // getVerificationStatus() or backfill with scripts/migrations/002-backfill-verification-status.js.
+    verificationStatus: {
+      type: String,
+      enum: ['NOT_SUBMITTED', 'SUBMITTED', 'UNDER_REVIEW', 'ADDITIONAL_INFORMATION_REQUIRED', 'APPROVED', 'REJECTED', 'SUSPENDED'],
+    },
+    // Message shown to the provider (e.g. what additional information is needed). Never internal notes.
+    verificationNote: {
+      type: String,
+      trim: true,
+      maxlength: 2000,
+    },
+    verificationUpdatedAt: {
+      type: Date,
     },
     isActive: {
       type: Boolean,
@@ -158,6 +175,7 @@ handymanSchema.index({ skillCategories: 1 });
 
 // Index for active and verified handymen
 handymanSchema.index({ isActive: 1, isVerified: 1 });
+handymanSchema.index({ verificationStatus: 1, updatedAt: -1 });
 
 // Virtual for calculating completion rate
 handymanSchema.virtual('completionRate').get(function () {

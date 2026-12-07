@@ -1,4 +1,5 @@
 import Notification from '../models/Notification.js';
+import { isValidObjectId } from '../utils/http.js';
 
 /**
  * Get notifications for current user
@@ -34,6 +35,9 @@ export const getNotifications = async (req, res) => {
 export const markAsRead = async (req, res) => {
     try {
         const { notificationId } = req.params;
+        if (!isValidObjectId(notificationId)) {
+            return res.status(404).json({ success: false, message: 'Notification not found' });
+        }
 
         const notification = await Notification.findOneAndUpdate(
             { _id: notificationId, recipient: req.user._id },

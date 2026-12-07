@@ -63,7 +63,6 @@ export const getServiceCategories = async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Failed to get service categories',
-      error: error.message,
     });
   }
 };
@@ -110,7 +109,6 @@ export const getSkillOptions = async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Failed to get skill options',
-      error: error.message,
     });
   }
 };
