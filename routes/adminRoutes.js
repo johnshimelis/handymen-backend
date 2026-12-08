@@ -13,6 +13,7 @@ import {
   getAuditLogs,
   getPayments,
 } from '../controllers/adminController.js';
+import { listContactMessages, updateContactMessage } from '../controllers/contactController.js';
 import { authenticate, authorize, requirePermission } from '../middleware/auth.js';
 import { PERMISSIONS as P } from '../config/permissions.js';
 
@@ -37,5 +38,8 @@ router.put('/handymen/:handymanId/verify', requirePermission(P.PROVIDERS_VERIFY)
 router.get('/jobs', requirePermission(P.JOBS_READ), getJobs);
 router.get('/payments', requirePermission(P.PAYMENTS_READ), getPayments);
 router.get('/audit-logs', requirePermission(P.AUDIT_READ), getAuditLogs);
+
+router.get('/contact-messages', requirePermission(P.SUPPORT_INBOX), listContactMessages);
+router.patch('/contact-messages/:id', requirePermission(P.SUPPORT_INBOX), updateContactMessage);
 
 export default router;

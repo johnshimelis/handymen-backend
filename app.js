@@ -12,6 +12,7 @@ import ratingRoutes from './routes/ratingRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
 import messageRoutes from './routes/messageRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
+import contactRoutes from './routes/contactRoutes.js';
 
 const DEFAULT_ORIGINS = ['https://agelgay.com', 'https://www.agelgay.com'];
 
@@ -76,6 +77,7 @@ export const createApp = () => {
   app.use('/api/admin', adminRoutes);
   app.use('/api/messages', messageRoutes);
   app.use('/api/notifications', notificationRoutes);
+  app.use('/api/contact', contactRoutes);
 
   app.use('*', (req, res) => {
     res.status(404).json({ success: false, message: 'Route not found' });

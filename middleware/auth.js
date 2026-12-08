@@ -58,6 +58,23 @@ export const authenticate = async (req, res, next) => {
 };
 
 /**
+ * Attach req.user when a valid Bearer token is present; otherwise continue as a
+ * guest. Used by public endpoints that behave the same for guests and users.
+ */
+export const optionalAuthenticate = async (req, _res, next) => {
+  const [scheme, token] = (req.headers.authorization || '').split(' ');
+  if (scheme !== 'Bearer' || !token) return next();
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+    const user = await User.findById(decoded.userId).select('-otp -pendingRegistration');
+    if (user && user.isActive && !user.isBlocked) req.user = user;
+  } catch {
+    // An expired or invalid token on a public endpoint is treated as a guest.
+  }
+  return next();
+};
+
+/**
  * Role-based Authorization Middleware
  * Checks if user has one of the required base roles (customer | handyman | admin).
  */

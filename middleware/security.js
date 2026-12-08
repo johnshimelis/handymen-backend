@@ -55,3 +55,6 @@ export const apiLimiter = () => makeLimiter({ windowMs: 60 * 1000, limit: 300 })
 
 /** Strict limiter for credential and OTP endpoints. */
 export const authLimiter = () => makeLimiter({ windowMs: 15 * 60 * 1000, limit: 30 });
+
+/** Public contact form: a handful of messages per client per hour. */
+export const contactLimiter = () => makeLimiter({ windowMs: 60 * 60 * 1000, limit: 10 });
