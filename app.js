@@ -1,4 +1,5 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import cors from 'cors';
 import helmet from 'helmet';
 import passport from './config/passport.js';
@@ -61,13 +62,41 @@ export const createApp = () => {
   app.use(sanitizeRequest);
   app.use(passport.initialize());
 
+  // Liveness + database readiness. Returns 503 while MongoDB is not connected,
+  // so a load balancer / Render health check stops routing traffic here.
   app.get('/api/health', (req, res) => {
-    res.status(200).json({
-      success: true,
-      message: 'Agelgay API is running',
+    const dbState = mongoose.connection.readyState; // 1 = connected
+    const dbOk = dbState === 1;
+    res.status(dbOk ? 200 : 503).json({
+      success: dbOk,
+      message: dbOk ? 'Agelgay API is running' : 'Database not connected',
+      database: dbOk ? 'connected' : 'disconnected',
       timestamp: new Date().toISOString(),
     });
   });
+
+  // A small index so opening the API root in a browser explains itself
+  // instead of returning "Route not found".
+  const apiIndex = (req, res) => {
+    res.status(200).json({
+      success: true,
+      name: 'Agelgay API',
+      version: process.env.npm_package_version || '1.0.0',
+      health: '/api/health',
+      endpoints: [
+        '/api/auth',
+        '/api/handymen',
+        '/api/jobs',
+        '/api/ratings',
+        '/api/messages',
+        '/api/notifications',
+        '/api/contact',
+        '/api/admin',
+      ],
+    });
+  };
+  app.get('/', apiIndex);
+  app.get('/api', apiIndex);
 
   app.use('/api', apiLimiter());
   app.use('/api/auth', authRoutes);

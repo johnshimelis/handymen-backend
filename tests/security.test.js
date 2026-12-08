@@ -83,3 +83,18 @@ describe('configuration validation', () => {
     expect(validateConfig({ ...devConfig, mongoUri: 'x', jwtSecret: 'short', commissionRatePercent: 10 })).toEqual([]);
   });
 });
+
+describe('API index and health', () => {
+  it('GET /api describes the API instead of 404', async () => {
+    const res = await api(getApp()).get('/api');
+    expect(res.status).toBe(200);
+    expect(res.body.name).toBe('Agelgay API');
+    expect(res.body.health).toBe('/api/health');
+  });
+
+  it('GET /api/health reports the database connection', async () => {
+    const res = await api(getApp()).get('/api/health');
+    expect(res.status).toBe(200);
+    expect(res.body.database).toBe('connected');
+  });
+});

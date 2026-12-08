@@ -19,9 +19,13 @@ import { splitCommission } from '../utils/money.js';
 const PASSWORD = 'DemoPass123!';
 const uri = process.env.MONGODB_URI || '';
 
-const isLocal = /^mongodb:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(uri);
+// Extra hosts can be allowed explicitly, e.g. the "mongo" container in docker-compose.yml.
+// Never set this to a shared or production database host.
+const allowedHosts = ['localhost', '127.0.0.1', ...(process.env.SEED_ALLOWED_HOSTS || '').split(',').map((h) => h.trim()).filter(Boolean)];
+const hostMatch = uri.match(/^mongodb:\/\/([^/:@]+)(:\d+)?\//);
+const isLocal = Boolean(hostMatch && allowedHosts.includes(hostMatch[1]));
 if (!isLocal || process.env.NODE_ENV === 'production') {
-  console.error('Refusing to seed: MONGODB_URI must be a local mongodb://localhost or 127.0.0.1 URI and NODE_ENV must not be production.');
+  console.error(`Refusing to seed: MONGODB_URI must be mongodb://<${allowedHosts.join('|')}>/… and NODE_ENV must not be production.`);
   process.exit(1);
 }
 

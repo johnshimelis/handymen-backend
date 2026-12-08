@@ -12,7 +12,8 @@
     "create-admin": "node scripts/create-admin.js",
     "seed:dev": "node scripts/seed-dev.js",
     "migrate:001-dedupe-payments": "node scripts/migrations/001-dedupe-payments.js",
-    "migrate:002-backfill-verification": "node scripts/migrations/002-backfill-verification-status.js"
+    "migrate:002-backfill-verification": "node scripts/migrations/002-backfill-verification-status.js",
+    "db:indexes": "node scripts/sync-indexes.js"
   },
   "keywords": [
     "handyman",
@@ -44,6 +45,6 @@
     "vitest": "^3.2.7"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   }
 }

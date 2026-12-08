@@ -1,5 +1,6 @@
 import User from '../models/User.js';
 import Handyman from '../models/Handyman.js';
+import ContactMessage from '../models/ContactMessage.js';
 import Job from '../models/Job.js';
 import Payment from '../models/Payment.js';
 import AuditLog from '../models/AuditLog.js';
@@ -62,6 +63,8 @@ export const getDashboardStats = async (req, res) => {
       activeJobs,
       openIssueReports,
       paymentAgg,
+      openSupport,
+      jobsByDay,
     ] = await Promise.all([
       User.countDocuments(),
       User.countDocuments({ role: 'customer' }),
@@ -92,7 +95,19 @@ export const getDashboardStats = async (req, res) => {
           },
         },
       ]),
+      ContactMessage.countDocuments({ status: { $in: ['new', 'in_progress'] } }),
+      Job.aggregate([
+        { $match: { createdAt: { $gte: new Date(Date.now() - 13 * 24 * 60 * 60 * 1000 - (Date.now() % (24 * 60 * 60 * 1000))) } } },
+        { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, count: { $sum: 1 } } },
+      ]),
     ]);
+
+    // Fill the last 14 days (UTC) so the chart has a bar for every day.
+    const dayCounts = Object.fromEntries(jobsByDay.map((d) => [d._id, d.count]));
+    const last14Days = Array.from({ length: 14 }, (_, i) => {
+      const d = new Date(Date.now() - (13 - i) * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      return { date: d, count: dayCounts[d] || 0 };
+    });
 
     const byStatus = Object.fromEntries(paymentAgg.map((p) => [p._id, p]));
     const completed = byStatus.completed || { count: 0, amount: 0, commission: 0, providerEarning: 0 };
@@ -104,7 +119,8 @@ export const getDashboardStats = async (req, res) => {
       stats: {
         users: { total: totalUsers, customers: totalCustomers, handymen: totalHandymen, blocked: blockedUsers },
         handymen: { total: totalHandymanProfiles, verified: verifiedHandymen, active: activeHandymen, pendingVerification },
-        jobs: { total: totalJobs, completed: completedJobs, cancelled: cancelledJobs, active: activeJobs, openIssueReports },
+        jobs: { total: totalJobs, completed: completedJobs, cancelled: cancelledJobs, active: activeJobs, openIssueReports, last14Days },
+        support: { open: openSupport },
         revenue: {
           currency: 'ETB',
           // Backward-compatible fields

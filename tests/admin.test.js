@@ -161,6 +161,9 @@ describe('admin data endpoints', () => {
     expect(res.status).toBe(200);
     expect(res.body.stats.users).toMatchObject({ total: 3, customers: 1, handymen: 1 });
     expect(res.body.stats.handymen.pendingVerification).toBe(1);
+    expect(res.body.stats.jobs.last14Days).toHaveLength(14);
+    expect(res.body.stats.jobs.last14Days.at(-1).date).toBe(new Date().toISOString().slice(0, 10));
+    expect(res.body.stats.support).toEqual({ open: 0 });
     expect(res.body.stats.revenue.totalCommission).toBe(0);
   });
 
