@@ -14,6 +14,7 @@ import {
   getPayments,
 } from '../controllers/adminController.js';
 import { listContactMessages, updateContactMessage } from '../controllers/contactController.js';
+import { adminListDisputes, adminAssignDispute, adminResolveDispute } from '../controllers/disputeController.js';
 import { authenticate, authorize, requirePermission } from '../middleware/auth.js';
 import { PERMISSIONS as P } from '../config/permissions.js';
 
@@ -41,5 +42,9 @@ router.get('/audit-logs', requirePermission(P.AUDIT_READ), getAuditLogs);
 
 router.get('/contact-messages', requirePermission(P.SUPPORT_INBOX), listContactMessages);
 router.patch('/contact-messages/:id', requirePermission(P.SUPPORT_INBOX), updateContactMessage);
+
+router.get('/disputes', requirePermission(P.DISPUTES_READ), adminListDisputes);
+router.put('/disputes/:id/assign', requirePermission(P.DISPUTES_MANAGE), adminAssignDispute);
+router.put('/disputes/:id/resolve', requirePermission(P.DISPUTES_MANAGE), adminResolveDispute);
 
 export default router;

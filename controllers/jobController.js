@@ -6,6 +6,7 @@ import Notification from '../models/Notification.js';
 import { getConfig } from '../config/env.js';
 import { parseAmount, splitCommission } from '../utils/money.js';
 import { serverError, badRequest, notFound, forbidden, isValidObjectId } from '../utils/http.js';
+import { openDispute, confirmationBlocked, DisputeError } from '../services/disputes.js';
 import {
   applyTransition,
   allowedNextStatuses,
@@ -371,7 +372,8 @@ export const getJobById = async (req, res) => {
       success: true,
       job,
       allowedNextStatuses: allowedNextStatuses(job.status, actor),
-      canConfirmCompletion: isCustomer && job.status === 'completed' && !job.customerConfirmedAt && !job.customerIssueReport?.reportedAt,
+      canConfirmCompletion:
+        isCustomer && job.status === 'completed' && !job.customerConfirmedAt && !(await confirmationBlocked(job)),
     });
   } catch (error) {
     return serverError(res, error, 'Failed to get job', 'getJobById');
@@ -427,8 +429,12 @@ const loadInspectableJob = async (req, res) => {
     res.status(409).json({ success: false, message: 'Only completed jobs can be inspected' });
     return null;
   }
-  if (job.customerConfirmedAt || job.customerIssueReport?.reportedAt) {
+  if (job.customerConfirmedAt) {
     res.status(409).json({ success: false, message: 'This job has already been inspected' });
+    return null;
+  }
+  if (await confirmationBlocked(job)) {
+    res.status(409).json({ success: false, message: 'There is an open problem report on this job. Withdraw it or wait for it to be resolved first.' });
     return null;
   }
   return job;
@@ -463,7 +469,7 @@ export const confirmCompletion = async (req, res) => {
 
 /**
  * PUT /jobs/:jobId/report-issue — customer reports a problem with completed work.
- * Recorded on the job and sent to the provider; the full dispute workflow is a later phase.
+ * Recorded on the job and opens a dispute (provider reply, admin review, outcome).
  */
 export const reportIssue = async (req, res) => {
   try {
@@ -477,19 +483,19 @@ export const reportIssue = async (req, res) => {
 
     job.customerIssueReport = { reportedAt: new Date(), description };
     job.statusHistory.push({ from: 'completed', to: 'completed', at: new Date(), by: req.user._id, actor: 'customer', note: 'Customer reported an issue' });
-    job.$where = { 'customerIssueReport.reportedAt': { $exists: false }, customerConfirmedAt: { $exists: false } };
+    job.$where = { customerConfirmedAt: { $exists: false } };
     await job.save();
 
-    const handyman = await Handyman.findById(job.handymanId);
-    if (handyman) {
-      await notify(handyman.userId, 'Customer reported a problem ⚠️', `${req.user.fullName || 'The customer'} reported a problem with the ${job.category} job.`, job);
-    }
+    // Open a dispute so the report has a workflow (provider reply, admin review, outcome).
+    // openDispute notifies the provider.
+    const dispute = await openDispute({ job, user: req.user, role: 'customer', category: 'quality', requestedOutcome: 'other', description });
 
-    res.status(200).json({ success: true, message: 'Issue reported. The provider has been notified and the report is visible to Agelgay support.', job });
+    res.status(200).json({ success: true, message: 'Issue reported. The provider has been notified and the report is visible to Agelgay support.', job, disputeId: dispute._id });
   } catch (error) {
     if (error instanceof mongoose.Error.DocumentNotFoundError || error instanceof mongoose.Error.VersionError) {
       return res.status(409).json({ success: false, message: 'This job has already been inspected' });
     }
+    if (error instanceof DisputeError) return res.status(error.status).json({ success: false, message: error.message });
     return serverError(res, error, 'Failed to report issue', 'reportIssue');
   }
 };

@@ -1,6 +1,7 @@
 import User from '../models/User.js';
 import Handyman from '../models/Handyman.js';
 import ContactMessage from '../models/ContactMessage.js';
+import Dispute from '../models/Dispute.js';
 import Job from '../models/Job.js';
 import Payment from '../models/Payment.js';
 import AuditLog from '../models/AuditLog.js';
@@ -65,6 +66,8 @@ export const getDashboardStats = async (req, res) => {
       paymentAgg,
       openSupport,
       jobsByDay,
+      activeDisputes,
+      unassignedDisputes,
     ] = await Promise.all([
       User.countDocuments(),
       User.countDocuments({ role: 'customer' }),
@@ -100,6 +103,8 @@ export const getDashboardStats = async (req, res) => {
         { $match: { createdAt: { $gte: new Date(Date.now() - 13 * 24 * 60 * 60 * 1000 - (Date.now() % (24 * 60 * 60 * 1000))) } } },
         { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, count: { $sum: 1 } } },
       ]),
+      Dispute.countDocuments({ active: true }),
+      Dispute.countDocuments({ active: true, assignedTo: { $exists: false } }),
     ]);
 
     // Fill the last 14 days (UTC) so the chart has a bar for every day.
@@ -121,6 +126,7 @@ export const getDashboardStats = async (req, res) => {
         handymen: { total: totalHandymanProfiles, verified: verifiedHandymen, active: activeHandymen, pendingVerification },
         jobs: { total: totalJobs, completed: completedJobs, cancelled: cancelledJobs, active: activeJobs, openIssueReports, last14Days },
         support: { open: openSupport },
+        disputes: { active: activeDisputes, unassigned: unassignedDisputes },
         revenue: {
           currency: 'ETB',
           // Backward-compatible fields
